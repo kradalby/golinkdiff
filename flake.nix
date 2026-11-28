@@ -1,92 +1,73 @@
 {
   description = "golinkdiff — what moved in go links since you last looked";
 
-  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them.
+  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them. These
+  # placeholders exist only so a plain flake can `follows` them.
+  inputs = {
+    empty = {
+      url = "file+https://raw.githubusercontent.com/NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356/nixos/tests/empty-file";
+      flake = false;
+    };
+    nixpkgs.follows = "empty";
+    go.follows = "empty";
+    flake-utils.follows = "empty";
+  };
+
   outputs =
-    { self, ... }@args:
+    { ... }@args:
     let
-      hashes = builtins.fromJSON (builtins.readFile ./flakehashes.json);
-      version = "0.1.0";
-      # A dirty tree has no shortRev, and dirtyShortRev changes on every edit,
-      # which would relink the binary for a README typo.
-      rev = self.shortRev or "dev";
-      inputs = (import ./.tack) { overrides = args.tackOverrides or { }; };
-      inherit (inputs) nixpkgs flake-utils kranix;
+      inputs = (import ./.tack) {
+        overrides = args.tackOverrides or { };
+        flakeInputs = args;
+      };
+      inherit (inputs) nixpkgs flake-utils;
+      kn = inputs.kranix.lib;
+      callApp = pkgs: kn.callGoApp pkgs inputs.go ./package.nix { };
     in
     {
-      overlays.default = _final: prev: {
-        golinkdiff = self.packages.${prev.stdenv.hostPlatform.system}.default;
-      };
+      overlays.default = final: _: { golinkdiff = callApp final; };
     }
     # eachDefaultSystem still lists x86_64-darwin, which nixpkgs 26.11 dropped:
     # evaluating any output for it throws.
     // flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
-        # Bare `pkgs.go` and `pkgs.buildGoModule` still track the previous Go
-        # release in nixpkgs-unstable, so the latest attributes are named
-        # explicitly. The Go dev tools are rebuilt against it as well:
-        # goimports ships wrapped with a `go` on PATH, and if that `go` is older
-        # than the go.mod directive, GOTOOLCHAIN=auto tries to fetch a toolchain
-        # from inside the network-less treefmt sandbox.
-        goLatestOverlay = _final: prev: {
-          gotools = prev.gotools.override {
-            buildGoModule = prev.buildGoLatestModule;
-            go = prev.go_latest;
-          };
-          gofumpt = prev.gofumpt.override {
-            buildGoModule = prev.buildGoLatestModule;
-          };
-        };
-        pkgs = import nixpkgs {
-          inherit system;
-          overlays = [ goLatestOverlay ];
-        };
-        kn = kranix.lib;
-        common = {
-          inherit pkgs version;
+        pkgs = nixpkgs.legacyPackages.${system};
+        golinkdiff = callApp pkgs;
+        c = {
+          inherit pkgs;
           root = ./.;
           pname = "golinkdiff";
-          vendorHash = hashes.vendorHash;
-          goPkg = pkgs.go_latest;
-          subPackages = [ "cmd/golinkdiff" ];
-          env.CGO_ENABLED = "0";
-          ldflags = [ "-X github.com/kradalby/golinkdiff/cli.Version=${version}-${rev}" ];
+          inherit (golinkdiff) vendorHash;
+          # nixpkgs lags Go releases; kranix builds Go and its tools from this pin.
+          goSource = inputs.go;
+          package = golinkdiff;
         };
-        # meta.mainProgram changes the derivation, so the build check uses this
-        # too: it builds exactly what ships instead of a meta-less twin.
-        golinkdiff = (kn.goBuild common).overrideAttrs (_: {
-          meta = {
-            description = "Show what moved in go links since you last looked";
-            homepage = "https://github.com/kradalby/golinkdiff";
-            license = pkgs.lib.licenses.bsd3;
-            mainProgram = "golinkdiff";
-          };
-        });
+        tools = kn.goDevTools c;
       in
       {
         packages.default = golinkdiff;
-        formatter = kn.formatter common;
+        formatter = kn.formatter c;
         devShells.default = pkgs.mkShell {
           packages = [
-            pkgs.go_latest
-            pkgs.gopls
-            pkgs.golangci-lint
-            pkgs.gofumpt
+            tools.go
+            tools.gopls
+            tools.golangci-lint
+            tools.gofumpt
             # The treefmt wrapper, configured identically to the formatting check
             # (gofumpt + goimports -local + nixfmt). Run `treefmt` or `nix fmt`.
-            (kn.formatter common)
+            (kn.formatter c)
             pkgs.prek
             # Not a flake check: it fetches the live vulnerability database.
-            pkgs.govulncheck
+            tools.govulncheck
             pkgs.gnumake
           ];
         };
         checks = {
           build = golinkdiff;
-          gotest = kn.goTest (common // { goRace = true; });
-          golangci-lint = kn.goLint common;
-          formatting = kn.goFormat common;
+          gotest = kn.goTest (c // { goRace = true; });
+          golangci-lint = kn.goLint c;
+          formatting = kn.goFormat c;
         };
       }
     );
