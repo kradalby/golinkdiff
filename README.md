@@ -52,22 +52,20 @@ Exit codes: 0 success, 1 failure, 2 usage or `--help`, 130 interrupted.
 
 ## Install
 
-From a flake, e.g. dotfiles:
+From a tack project, e.g. dotfiles (inputs live in `.tack/pins.toml`; the
+`go` pin is the Go toolchain, so `[all_follow] go = "go"` shares yours):
+
+```toml
+[inputs.golinkdiff]
+url = "gh:kradalby/golinkdiff"
+```
 
 ```nix
-{
-  inputs.golinkdiff = {
-    url = "github:kradalby/golinkdiff";
-    # go.mod tracks the newest Go, which only unstable carries.
-    inputs.nixpkgs.follows = "nixpkgs-unstable";
-    inputs.flake-utils.follows = "flake-utils";
-  };
-
-  # then
-  nixpkgs.overlays = [ golinkdiff.overlays.default ];
-  home.packages = [ pkgs.golinkdiff ];
-}
+nixpkgs.overlays = [ golinkdiff.overlays.default ];
+home.packages = [ pkgs.golinkdiff ];
 ```
+
+The overlay builds with your nixpkgs and golinkdiff's own Go pin.
 
 ## Develop
 
@@ -77,4 +75,5 @@ nix fmt                          # gofumpt + goimports + nixfmt via treefmt
 nix flake check                  # build + race tests + lint + formatting
 go test -race ./...
 go run ./cmd/vendorhash update   # after changing go.mod
+tack update                      # move pins, incl. the go toolchain
 ```
