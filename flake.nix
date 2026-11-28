@@ -1,27 +1,17 @@
 {
   description = "golinkdiff — what moved in go links since you last looked";
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
-    flake-checks.url = "github:kradalby/flake-checks";
-    flake-checks.inputs.nixpkgs.follows = "nixpkgs";
-    flake-checks.inputs.flake-utils.follows = "flake-utils";
-  };
-
+  # Inputs are tack pins (.tack/pins.toml); `tack update` moves them.
   outputs =
-    {
-      self,
-      nixpkgs,
-      flake-utils,
-      flake-checks,
-    }:
+    { self, ... }@args:
     let
       hashes = builtins.fromJSON (builtins.readFile ./flakehashes.json);
       version = "0.1.0";
       # A dirty tree has no shortRev, and dirtyShortRev changes on every edit,
       # which would relink the binary for a README typo.
       rev = self.shortRev or "dev";
+      inputs = (import ./.tack) { overrides = args.tackOverrides or { }; };
+      inherit (inputs) nixpkgs flake-utils kranix;
     in
     {
       overlays.default = _final: prev: {
@@ -52,7 +42,7 @@
           inherit system;
           overlays = [ goLatestOverlay ];
         };
-        fc = flake-checks.lib;
+        kn = kranix.lib;
         common = {
           inherit pkgs version;
           root = ./.;
@@ -65,7 +55,7 @@
         };
         # meta.mainProgram changes the derivation, so the build check uses this
         # too: it builds exactly what ships instead of a meta-less twin.
-        golinkdiff = (fc.goBuild common).overrideAttrs (_: {
+        golinkdiff = (kn.goBuild common).overrideAttrs (_: {
           meta = {
             description = "Show what moved in go links since you last looked";
             homepage = "https://github.com/kradalby/golinkdiff";
@@ -76,7 +66,7 @@
       in
       {
         packages.default = golinkdiff;
-        formatter = fc.formatter common;
+        formatter = kn.formatter common;
         devShells.default = pkgs.mkShell {
           packages = [
             pkgs.go_latest
@@ -85,7 +75,7 @@
             pkgs.gofumpt
             # The treefmt wrapper, configured identically to the formatting check
             # (gofumpt + goimports -local + nixfmt). Run `treefmt` or `nix fmt`.
-            (fc.formatter common)
+            (kn.formatter common)
             pkgs.prek
             # Not a flake check: it fetches the live vulnerability database.
             pkgs.govulncheck
@@ -94,9 +84,9 @@
         };
         checks = {
           build = golinkdiff;
-          gotest = fc.goTest (common // { goRace = true; });
-          golangci-lint = fc.goLint common;
-          formatting = fc.goFormat common;
+          gotest = kn.goTest (common // { goRace = true; });
+          golangci-lint = kn.goLint common;
+          formatting = kn.goFormat common;
         };
       }
     );
