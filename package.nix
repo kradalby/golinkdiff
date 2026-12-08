@@ -26,7 +26,7 @@ buildGoModule (finalAttrs: {
   meta = {
     description = "Show what moved in go links since you last looked";
     homepage = "https://github.com/kradalby/golinkdiff";
-    license = lib.licenses.bsd3;
+    license = lib.licenses.eupl12;
     mainProgram = "golinkdiff";
   };
 })
