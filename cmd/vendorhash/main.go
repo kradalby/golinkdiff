@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Kristoffer Dalby
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: EUPL-1.2
 
 // Command vendorhash keeps flakehashes.json's vendorHash in sync with go.mod by
 // asking Nix to compute it. Run "vendorhash check" in CI/pre-commit and
